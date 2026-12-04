@@ -284,6 +284,9 @@ function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
+const [resetMode, setResetMode] = useState(false);
+const [newPassword, setNewPassword] = useState('');
+const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loggedIn, setLoggedIn] = useState(false);
@@ -564,6 +567,19 @@ function App() {
     }
   }, [loggedIn, userRole]);
 
+  useEffect(() => {
+  const {
+    data: { subscription },
+  } = supabase.auth.onAuthStateChange((event) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      setResetMode(true);
+      setMessage('Ορίστε τον νέο κωδικό σας.');
+    }
+  });
+
+  return () => subscription.unsubscribe();
+}, []);
+
   async function handleLogin(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setMessage('');
@@ -634,6 +650,40 @@ function App() {
     setLoggedIn(true);
     setMessage('');
   }
+  async function handlePasswordReset(e: FormEvent<HTMLFormElement>) {
+  e.preventDefault();
+  setMessage('');
+
+  if (newPassword.length < 6) {
+    setMessage('Ο νέος κωδικός πρέπει να έχει τουλάχιστον 6 χαρακτήρες.');
+    return;
+  }
+
+  if (newPassword !== confirmPassword) {
+    setMessage('Οι δύο κωδικοί δεν ταιριάζουν.');
+    return;
+  }
+
+  setLoading(true);
+
+  const { error } = await supabase.auth.updateUser({
+    password: newPassword,
+  });
+
+  setLoading(false);
+
+  if (error) {
+    setMessage('Δεν ήταν δυνατή η αλλαγή κωδικού: ' + error.message);
+    return;
+  }
+
+  setResetMode(false);
+  setNewPassword('');
+  setConfirmPassword('');
+  setPassword('');
+  setMessage('Ο κωδικός άλλαξε με επιτυχία. Συνδεθείτε με τον νέο κωδικό.');
+  await supabase.auth.signOut();
+}
 
   function startEditing(employee: Employee) {
     setEditingEmployee(employee);
@@ -1137,36 +1187,75 @@ function App() {
         )}
       </header>
 
-      {!loggedIn ? (
-        <main style={loginCardStyle}>
-          <h2>Σύνδεση</h2>
+     
+{!loggedIn ? (
+  <main style={loginCardStyle}>
+    {resetMode ? (
+      <>
+        <h2>Νέος κωδικός πρόσβασης</h2>
 
-          <form onSubmit={handleLogin}>
-            <label>Email διαχειριστή ή Username οδηγού</label>
-            <input
-              type="text"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              style={inputStyle}
-              placeholder="Email διαχειριστή ή username οδηγού"
-            />
+        <form onSubmit={handlePasswordReset}>
+          <label>Νέος κωδικός</label>
+          <input
+            type="password"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            required
+            minLength={6}
+            style={inputStyle}
+            placeholder="Τουλάχιστον 6 χαρακτήρες"
+          />
 
-            <label>Κωδικός πρόσβασης</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              style={inputStyle}
-              placeholder="Ο κωδικός σας"
-            />
+          <label>Επιβεβαίωση νέου κωδικού</label>
+          <input
+            type="password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            required
+            minLength={6}
+            style={inputStyle}
+            placeholder="Επαναλάβετε τον νέο κωδικό"
+          />
 
-            <button type="submit" disabled={loading} style={buttonStyle}>
-              {loading ? 'Σύνδεση...' : 'ΣΥΝΔΕΣΗ'}
-            </button>
-          </form>
-        </main>
+          <button type="submit" disabled={loading} style={buttonStyle}>
+            {loading ? 'Αποθήκευση...' : 'ΑΛΛΑΓΗ ΚΩΔΙΚΟΥ'}
+          </button>
+        </form>
+      </>
+    ) : (
+      <>
+        <h2>Σύνδεση</h2>
+
+        <form onSubmit={handleLogin}>
+          <label>Email διαχειριστή ή Username οδηγού</label>
+          <input
+            type="text"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            style={inputStyle}
+            placeholder="Email διαχειριστή ή username οδηγού"
+          />
+
+          <label>Κωδικός πρόσβασης</label>
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            style={inputStyle}
+            placeholder="Ο κωδικός σας"
+          />
+
+          <button type="submit" disabled={loading} style={buttonStyle}>
+            {loading ? 'Σύνδεση...' : 'ΣΥΝΔΕΣΗ'}
+          </button>
+        </form>
+      </>
+    )}
+  </main>
+) : userRole === 'driver' ? (
+
       ) : userRole === 'driver' ? (
         <main style={mainStyle}>
           <section style={driverWelcomeStyle}>
