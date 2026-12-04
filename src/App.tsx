@@ -1254,9 +1254,8 @@ const [confirmPassword, setConfirmPassword] = useState('');
       </>
     )}
   </main>
-) : userRole === 'driver' ? (
 
-      ) : userRole === 'driver' ? (
+    ) : userRole === 'driver' ? (
         <main style={mainStyle}>
           <section style={driverWelcomeStyle}>
             <h2 style={{ margin: '0 0 6px' }}>GREEN STAFF</h2>
