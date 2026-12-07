@@ -284,9 +284,6 @@ function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
-const [resetMode, setResetMode] = useState(false);
-const [newPassword, setNewPassword] = useState('');
-const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loggedIn, setLoggedIn] = useState(false);
@@ -333,6 +330,9 @@ const [confirmPassword, setConfirmPassword] = useState('');
 
   const [requestsEmployeeFilter, setRequestsEmployeeFilter] = useState('all');
   const [historyEmployeeId, setHistoryEmployeeId] = useState('');
+  const [driverBalanceSearch, setDriverBalanceSearch] = useState('');
+  const [driverHistorySearch, setDriverHistorySearch] = useState('');
+  const [adminBalanceSearch, setAdminBalanceSearch] = useState('');
   const [balanceYear, setBalanceYear] = useState(2026);
 
   const [adminEmployeeId, setAdminEmployeeId] = useState('');
@@ -567,19 +567,6 @@ const [confirmPassword, setConfirmPassword] = useState('');
     }
   }, [loggedIn, userRole]);
 
-  useEffect(() => {
-  const {
-    data: { subscription },
-  } = supabase.auth.onAuthStateChange((event) => {
-    if (event === 'PASSWORD_RECOVERY') {
-      setResetMode(true);
-      setMessage('Ορίστε τον νέο κωδικό σας.');
-    }
-  });
-
-  return () => subscription.unsubscribe();
-}, []);
-
   async function handleLogin(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setMessage('');
@@ -650,40 +637,6 @@ const [confirmPassword, setConfirmPassword] = useState('');
     setLoggedIn(true);
     setMessage('');
   }
-  async function handlePasswordReset(e: FormEvent<HTMLFormElement>) {
-  e.preventDefault();
-  setMessage('');
-
-  if (newPassword.length < 6) {
-    setMessage('Ο νέος κωδικός πρέπει να έχει τουλάχιστον 6 χαρακτήρες.');
-    return;
-  }
-
-  if (newPassword !== confirmPassword) {
-    setMessage('Οι δύο κωδικοί δεν ταιριάζουν.');
-    return;
-  }
-
-  setLoading(true);
-
-  const { error } = await supabase.auth.updateUser({
-    password: newPassword,
-  });
-
-  setLoading(false);
-
-  if (error) {
-    setMessage('Δεν ήταν δυνατή η αλλαγή κωδικού: ' + error.message);
-    return;
-  }
-
-  setResetMode(false);
-  setNewPassword('');
-  setConfirmPassword('');
-  setPassword('');
-  setMessage('Ο κωδικός άλλαξε με επιτυχία. Συνδεθείτε με τον νέο κωδικό.');
-  await supabase.auth.signOut();
-}
 
   function startEditing(employee: Employee) {
     setEditingEmployee(employee);
@@ -1033,7 +986,19 @@ const [confirmPassword, setConfirmPassword] = useState('');
       )
     : { entitled: 0, carryOver: 0, used: 0, remaining: 0 };
 
-  function renderBalanceTable(requests: any[]) {
+  function renderBalanceTable(requests: any[], employeeSearch = '') {
+    const normalizedSearch = employeeSearch.trim().toLocaleLowerCase('el');
+    const visibleEmployees = employees.filter((employee) => {
+      const nameMatches = employee.full_name
+        .toLocaleLowerCase('el')
+        .includes(normalizedSearch);
+      const codeMatches = employee.employee_code
+        .toLocaleLowerCase('el')
+        .includes(normalizedSearch);
+
+      return nameMatches || codeMatches;
+    });
+
     return (
       <div style={{ overflowX: 'auto' }}>
         <table style={leaveBalancesTableStyle}>
@@ -1060,7 +1025,7 @@ const [confirmPassword, setConfirmPassword] = useState('');
           </thead>
 
           <tbody>
-            {employees.map((employee) => {
+            {visibleEmployees.map((employee) => {
               const balance = getAnnualLeaveBalance(
                 employee,
                 balanceYear,
@@ -1187,75 +1152,37 @@ const [confirmPassword, setConfirmPassword] = useState('');
         )}
       </header>
 
-     
-{!loggedIn ? (
-  <main style={loginCardStyle}>
-    {resetMode ? (
-      <>
-        <h2>Νέος κωδικός πρόσβασης</h2>
+      {!loggedIn ? (
+        <main style={loginCardStyle}>
+          <h2>Σύνδεση</h2>
 
-        <form onSubmit={handlePasswordReset}>
-          <label>Νέος κωδικός</label>
-          <input
-            type="password"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-            required
-            minLength={6}
-            style={inputStyle}
-            placeholder="Τουλάχιστον 6 χαρακτήρες"
-          />
+          <form onSubmit={handleLogin}>
+            <label>Email διαχειριστή ή Username οδηγού</label>
+            <input
+              type="text"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              style={inputStyle}
+              placeholder="Email διαχειριστή ή username οδηγού"
+            />
 
-          <label>Επιβεβαίωση νέου κωδικού</label>
-          <input
-            type="password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            required
-            minLength={6}
-            style={inputStyle}
-            placeholder="Επαναλάβετε τον νέο κωδικό"
-          />
+            <label>Κωδικός πρόσβασης</label>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              style={inputStyle}
+              placeholder="Ο κωδικός σας"
+            />
 
-          <button type="submit" disabled={loading} style={buttonStyle}>
-            {loading ? 'Αποθήκευση...' : 'ΑΛΛΑΓΗ ΚΩΔΙΚΟΥ'}
-          </button>
-        </form>
-      </>
-    ) : (
-      <>
-        <h2>Σύνδεση</h2>
-
-        <form onSubmit={handleLogin}>
-          <label>Email διαχειριστή ή Username οδηγού</label>
-          <input
-            type="text"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            style={inputStyle}
-            placeholder="Email διαχειριστή ή username οδηγού"
-          />
-
-          <label>Κωδικός πρόσβασης</label>
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            style={inputStyle}
-            placeholder="Ο κωδικός σας"
-          />
-
-          <button type="submit" disabled={loading} style={buttonStyle}>
-            {loading ? 'Σύνδεση...' : 'ΣΥΝΔΕΣΗ'}
-          </button>
-        </form>
-      </>
-    )}
-  </main>
-
-    ) : userRole === 'driver' ? (
+            <button type="submit" disabled={loading} style={buttonStyle}>
+              {loading ? 'Σύνδεση...' : 'ΣΥΝΔΕΣΗ'}
+            </button>
+          </form>
+        </main>
+      ) : userRole === 'driver' ? (
         <main style={mainStyle}>
           <section style={driverWelcomeStyle}>
             <h2 style={{ margin: '0 0 6px' }}>GREEN STAFF</h2>
@@ -1312,6 +1239,15 @@ const [confirmPassword, setConfirmPassword] = useState('');
             <section style={cardStyle}>
               <h2>Υπόλοιπα Κανονικής Άδειας</h2>
 
+              <label>Αναζήτηση εργαζομένου</label>
+              <input
+                type="search"
+                value={driverBalanceSearch}
+                onChange={(e) => setDriverBalanceSearch(e.target.value)}
+                style={inputStyle}
+                placeholder="Γράψε όνομα ή κωδικό εργαζομένου..."
+              />
+
               <label>Έτος υπολοίπων</label>
               <select
                 value={balanceYear}
@@ -1329,7 +1265,10 @@ const [confirmPassword, setConfirmPassword] = useState('');
               ) : employees.length === 0 ? (
                 <p>Δεν υπάρχουν καταχωρημένοι εργαζόμενοι.</p>
               ) : (
-                renderBalanceTable(approvedAnnualLeaveRequests)
+                renderBalanceTable(
+                  approvedAnnualLeaveRequests,
+                  driverBalanceSearch
+                )
               )}
 
               <button
@@ -1430,6 +1369,15 @@ const [confirmPassword, setConfirmPassword] = useState('');
             <section style={cardStyle}>
               <h2>Ιστορικό αιτήσεων αδειών</h2>
 
+              <label>Αναζήτηση εργαζομένου</label>
+              <input
+                type="search"
+                value={driverHistorySearch}
+                onChange={(e) => setDriverHistorySearch(e.target.value)}
+                style={inputStyle}
+                placeholder="Γράψε όνομα ή κωδικό εργαζομένου..."
+              />
+
               <button
                 type="button"
                 onClick={loadMyLeaveRequests}
@@ -1438,10 +1386,42 @@ const [confirmPassword, setConfirmPassword] = useState('');
                 Ανανέωση ιστορικού
               </button>
 
-              {myLeaveRequests.length === 0 ? (
-                <p>Δεν υπάρχουν αιτήσεις άδειας.</p>
+              {myLeaveRequests.filter((request) => {
+                const normalizedSearch = driverHistorySearch
+                  .trim()
+                  .toLocaleLowerCase('el');
+                const employeeName = (request.employee?.full_name || '')
+                  .toLocaleLowerCase('el');
+                const employeeCode = (request.employee?.employee_code || '')
+                  .toLocaleLowerCase('el');
+
+                return (
+                  employeeName.includes(normalizedSearch) ||
+                  employeeCode.includes(normalizedSearch)
+                );
+              }).length === 0 ? (
+                <p>
+                  {myLeaveRequests.length === 0
+                    ? 'Δεν υπάρχουν αιτήσεις άδειας.'
+                    : 'Δεν βρέθηκαν αιτήσεις για αυτόν τον εργαζόμενο.'}
+                </p>
               ) : (
-                myLeaveRequests.map((request) => (
+                myLeaveRequests
+                  .filter((request) => {
+                    const normalizedSearch = driverHistorySearch
+                      .trim()
+                      .toLocaleLowerCase('el');
+                    const employeeName = (request.employee?.full_name || '')
+                      .toLocaleLowerCase('el');
+                    const employeeCode = (request.employee?.employee_code || '')
+                      .toLocaleLowerCase('el');
+
+                    return (
+                      employeeName.includes(normalizedSearch) ||
+                      employeeCode.includes(normalizedSearch)
+                    );
+                  })
+                  .map((request) => (
                   <div key={request.id} style={requestCardStyle}>
                     <strong>{request.employee?.full_name}</strong>
 
@@ -2207,6 +2187,15 @@ const [confirmPassword, setConfirmPassword] = useState('');
                 <section style={cardStyle}>
                   <h2>Υπόλοιπα Κανονικής Άδειας</h2>
 
+                  <label>Αναζήτηση εργαζομένου</label>
+                  <input
+                    type="search"
+                    value={adminBalanceSearch}
+                    onChange={(e) => setAdminBalanceSearch(e.target.value)}
+                    style={inputStyle}
+                    placeholder="Γράψε όνομα ή κωδικό εργαζομένου..."
+                  />
+
                   <label>Έτος υπολοίπων</label>
                   <select
                     value={balanceYear}
@@ -2241,7 +2230,10 @@ const [confirmPassword, setConfirmPassword] = useState('');
                   {employees.length === 0 ? (
                     <p>Δεν υπάρχουν καταχωρημένοι εργαζόμενοι.</p>
                   ) : (
-                    renderBalanceTable(allLeaveRequests)
+                    renderBalanceTable(
+                      allLeaveRequests,
+                      adminBalanceSearch
+                    )
                   )}
                 </section>
               )}
