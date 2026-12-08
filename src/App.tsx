@@ -49,6 +49,13 @@ const leaveLabels: Record<string, string> = {
   special: 'Άλλη ειδική άδεια',
 };
 
+function formatDateGreek(value: string | null | undefined): string {
+  if (!value) return '—';
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return value;
+  return `${match[3]}-${match[2]}-${match[1]}`;
+}
+
 function roundLeaveDays(days: number): number {
   return Math.floor(days + 0.5);
 }
@@ -913,6 +920,37 @@ function App() {
     await loadApprovedAnnualLeaveRequests();
   }
 
+  async function handleDeleteLeaveRequest(request: any) {
+    const employeeName = request.employee?.full_name || 'τον εργαζόμενο';
+    const statusLabel = request.status === 'approved'
+      ? 'εγκεκριμένη'
+      : request.status === 'pending'
+      ? 'εκκρεμή'
+      : 'απορριφθείσα';
+
+    const confirmed = window.confirm(
+      `Να διαγραφεί οριστικά η ${statusLabel} αίτηση του/της ${employeeName};\n\n` +
+      'Αν είναι εγκεκριμένη κανονική άδεια, θα πάψει να αφαιρείται από το υπόλοιπο.'
+    );
+    if (!confirmed) return;
+
+    const { error } = await supabase
+      .from('leave_requests')
+      .delete()
+      .eq('id', request.id);
+
+    if (error) {
+      console.error('Delete leave request error:', error);
+      setMessage('Δεν ήταν δυνατή η διαγραφή της αίτησης: ' + error.message);
+      return;
+    }
+
+    setMessage('Η αίτηση διαγράφηκε επιτυχώς.');
+    await loadAllLeaveRequests();
+    await loadApprovedAnnualLeaveRequests();
+    await loadMyLeaveRequests();
+  }
+
   async function handleLogout() {
     const { error } = await supabase.auth.signOut();
 
@@ -1436,7 +1474,7 @@ function App() {
                     </p>
 
                     <p>
-                      Από: {request.start_date} — Έως: {request.end_date}
+                      Από: {formatDateGreek(request.start_date)} — Έως: {formatDateGreek(request.end_date)}
                     </p>
 
                     <p>Αιτιολογία: {request.reason || '—'}</p>
@@ -1663,7 +1701,7 @@ function App() {
                                   {employee.full_name}
                                 </td>
                                 <td style={leaveBalancesCellStyle}>
-                                  {employee.hire_date}
+                                  {formatDateGreek(employee.hire_date)}
                                 </td>
                                 <td style={leaveBalancesCellStyle}>
                                   {employee.active ? 'Ενεργός' : 'Ανενεργός'}
@@ -2066,8 +2104,8 @@ function App() {
                                 request.leave_type}
                             </p>
                             <p>
-                              Από: {request.start_date} — Έως:{' '}
-                              {request.end_date}
+                              Από: {formatDateGreek(request.start_date)} — Έως:{' '}
+                              {formatDateGreek(request.end_date)}
                             </p>
                             <p>Αιτιολογία: {request.reason || '—'}</p>
                             <p>
@@ -2119,6 +2157,15 @@ function App() {
                                 </button>
                               </div>
                             )}
+                            <div style={{ ...actionsStyle, marginTop: '10px' }}>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteLeaveRequest(request)}
+                                style={{ ...buttonStyle, background: '#b91c1c' }}
+                              >
+                                Διαγραφή αίτησης
+                              </button>
+                            </div>
                           </div>
                         ))}
                     </div>
@@ -2165,8 +2212,8 @@ function App() {
                               request.leave_type}
                           </strong>
                           <p>
-                            Από: {request.start_date} — Έως:{' '}
-                            {request.end_date}
+                            Από: {formatDateGreek(request.start_date)} — Έως:{' '}
+                            {formatDateGreek(request.end_date)}
                           </p>
                           <p>
                             Κατάσταση:{' '}
@@ -2177,6 +2224,13 @@ function App() {
                               : 'Απορρίφθηκε'}
                           </p>
                           <p>Αιτιολογία: {request.reason || '—'}</p>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteLeaveRequest(request)}
+                            style={{ ...buttonStyle, background: '#b91c1c' }}
+                          >
+                            Διαγραφή αίτησης
+                          </button>
                         </div>
                       ))
                   )}
