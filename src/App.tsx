@@ -351,7 +351,6 @@ function App() {
   const [allLeaveRequests, setAllLeaveRequests] = useState<any[]>([]);
 
   const [requestsEmployeeFilter, setRequestsEmployeeFilter] = useState('all');
-  const [historyEmployeeId, setHistoryEmployeeId] = useState('');
   const [driverBalanceSearch, setDriverBalanceSearch] = useState('');
   const [driverHistorySearch, setDriverHistorySearch] = useState('');
   const [adminBalanceSearch, setAdminBalanceSearch] = useState('');
@@ -2563,11 +2562,6 @@ const requestCardStyle = {
   marginBottom: '12px',
   borderRadius: '8px',
   background: '#fff',
-};
-
-const historyRowStyle = {
-  borderBottom: '1px solid #e2e8f0',
-  padding: '12px 0',
 };
 
 const driverRowStyle = {
