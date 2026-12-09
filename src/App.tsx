@@ -60,6 +60,19 @@ function roundLeaveDays(days: number): number {
   return Math.floor(days + 0.5);
 }
 
+function countWorkingDays(startDate: string, endDate: string): number {
+  if (!startDate || !endDate || endDate < startDate) return 0;
+  const current = new Date(startDate + 'T00:00:00');
+  const lastDay = new Date(endDate + 'T00:00:00');
+  let days = 0;
+  while (current <= lastDay) {
+    const weekday = current.getDay();
+    if (weekday !== 0 && weekday !== 6) days++;
+    current.setDate(current.getDate() + 1);
+  }
+  return days;
+}
+
 function getCompletedMonths(start: Date, end: Date): number {
   let months =
     (end.getFullYear() - start.getFullYear()) * 12 +
@@ -299,7 +312,7 @@ function App() {
 
   const [activeTab, setActiveTab] = useState<'employees' | 'leaves'>('employees');
   const [driverTab, setDriverTab] = useState<
-    'home' | 'balances' | 'new' | 'history'
+    'home' | 'balances' | 'new' | 'history' | 'approvedHistory'
   >('home');
 
   const [employeeSubTab, setEmployeeSubTab] = useState<
@@ -330,6 +343,8 @@ function App() {
   const [leaveMessage, setLeaveMessage] = useState('');
 
   const [myLeaveRequests, setMyLeaveRequests] = useState<any[]>([]);
+  const [approvedLeaveHistory, setApprovedLeaveHistory] = useState<any[]>([]);
+  const [approvedHistorySearch, setApprovedHistorySearch] = useState('');
   const [approvedAnnualLeaveRequests, setApprovedAnnualLeaveRequests] =
     useState<any[]>([]);
   const [annualLeaveLoadError, setAnnualLeaveLoadError] = useState('');
@@ -453,6 +468,30 @@ function App() {
     setApprovedAnnualLeaveRequests(data ?? []);
   }
 
+  async function loadApprovedLeaveHistory() {
+    const { data, error } = await supabase
+      .from('leave_requests')
+      .select(`
+        id,
+        employee_id,
+        leave_type,
+        start_date,
+        end_date,
+        status,
+        employee:employees(full_name, employee_code)
+      `)
+      .eq('status', 'approved')
+      .order('start_date', { ascending: false });
+
+    if (error) {
+      console.error('Load approved leave history error:', error);
+      setMessage('Σφάλμα φόρτωσης ιστορικού εγκεκριμένων αδειών: ' + error.message);
+      setApprovedLeaveHistory([]);
+      return;
+    }
+    setApprovedLeaveHistory(data ?? []);
+  }
+
   async function loadAllLeaveRequests() {
     const { data, error } = await supabase
       .from('leave_requests')
@@ -571,6 +610,7 @@ function App() {
     if (userRole === 'driver') {
       loadMyLeaveRequests();
       loadApprovedAnnualLeaveRequests();
+      loadApprovedLeaveHistory();
     }
   }, [loggedIn, userRole]);
 
@@ -895,6 +935,37 @@ function App() {
       return;
     }
 
+    if (newStatus === 'approved') {
+      const request = allLeaveRequests.find((item) => item.id === requestId);
+      if (request?.leave_type === 'annual') {
+        const employee = employees.find((item) => item.id === request.employee_id);
+        if (!employee) {
+          setMessage('Δεν βρέθηκαν τα στοιχεία του εργαζομένου. Δεν έγινε η έγκριση.');
+          return;
+        }
+
+        const firstYear = new Date(request.start_date + 'T00:00:00').getFullYear();
+        const lastYear = new Date(request.end_date + 'T00:00:00').getFullYear();
+        for (let year = firstYear; year <= lastYear; year++) {
+          const yearStart = `${year}-01-01`;
+          const yearEnd = `${year}-12-31`;
+          const periodStart = request.start_date > yearStart ? request.start_date : yearStart;
+          const periodEnd = request.end_date < yearEnd ? request.end_date : yearEnd;
+          const requestedDays = countWorkingDays(periodStart, periodEnd);
+          const balance = getAnnualLeaveBalance(
+            employee, year, allLeaveRequests, leaveBalanceSnapshots
+          );
+          if (requestedDays > balance.remaining) {
+            setMessage(
+              `Δεν μπορεί να εγκριθεί η κανονική άδεια του/της ${employee.full_name} για το ${year}. ` +
+              `Διαθέσιμο υπόλοιπο: ${balance.remaining} ημέρες. Η αίτηση ζητά ${requestedDays} εργάσιμες ημέρες.`
+            );
+            return;
+          }
+        }
+      }
+    }
+
     const { error } = await supabase
       .from('leave_requests')
       .update({
@@ -918,6 +989,7 @@ function App() {
 
     await loadAllLeaveRequests();
     await loadApprovedAnnualLeaveRequests();
+    await loadApprovedLeaveHistory();
   }
 
   async function handleDeleteLeaveRequest(request: any) {
@@ -948,6 +1020,7 @@ function App() {
     setMessage('Η αίτηση διαγράφηκε επιτυχώς.');
     await loadAllLeaveRequests();
     await loadApprovedAnnualLeaveRequests();
+    await loadApprovedLeaveHistory();
     await loadMyLeaveRequests();
   }
 
@@ -966,6 +1039,8 @@ function App() {
     setLeaveBalanceSnapshots([]);
     setSnapshotLoadError('');
     setMyLeaveRequests([]);
+    setApprovedLeaveHistory([]);
+    setApprovedHistorySearch('');
     setApprovedAnnualLeaveRequests([]);
     setAnnualLeaveLoadError('');
     setAllLeaveRequests([]);
@@ -1146,12 +1221,60 @@ function App() {
     );
   }
 
+  function renderApprovedLeaveHistory(requests: any[], employeeSearch = '') {
+    const normalizedSearch = employeeSearch.trim().toLocaleLowerCase('el');
+    const visibleRequests = requests
+      .filter((request) => request.status === 'approved')
+      .filter((request) => {
+        const name = (request.employee?.full_name || '').toLocaleLowerCase('el');
+        const code = (request.employee?.employee_code || '').toLocaleLowerCase('el');
+        return name.includes(normalizedSearch) || code.includes(normalizedSearch);
+      })
+      .sort((a, b) => b.start_date.localeCompare(a.start_date));
+
+    if (visibleRequests.length === 0) {
+      return <p>{requests.length === 0
+        ? 'Δεν υπάρχουν εγκεκριμένες άδειες.'
+        : 'Δεν βρέθηκαν εγκεκριμένες άδειες για αυτή την αναζήτηση.'}</p>;
+    }
+
+    return (
+      <div style={{ overflowX: 'auto' }}>
+        <table style={leaveBalancesTableStyle}>
+          <thead>
+            <tr>
+              <th style={leaveBalancesCellStyle}>Κωδικός</th>
+              <th style={leaveBalancesCellStyle}>Εργαζόμενος</th>
+              <th style={leaveBalancesCellStyle}>Από</th>
+              <th style={leaveBalancesCellStyle}>Έως</th>
+              <th style={leaveBalancesCellStyle}>Είδος άδειας</th>
+              <th style={leaveBalancesCellStyle}>Ημέρες</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visibleRequests.map((request) => (
+              <tr key={request.id}>
+                <td style={leaveBalancesCellStyle}>{request.employee?.employee_code || '—'}</td>
+                <td style={leaveBalancesCellStyle}>{request.employee?.full_name || 'Άγνωστος εργαζόμενος'}</td>
+                <td style={leaveBalancesCellStyle}>{formatDateGreek(request.start_date)}</td>
+                <td style={leaveBalancesCellStyle}>{formatDateGreek(request.end_date)}</td>
+                <td style={leaveBalancesCellStyle}>{leaveLabels[request.leave_type] || request.leave_type}</td>
+                <td style={leaveBalancesCellStyle}>{countWorkingDays(request.start_date, request.end_date)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
   function renderDriverTabs() {
     const tabs = [
       { id: 'home', label: 'Αρχική' },
       { id: 'balances', label: 'Υπόλοιπα Αδειών' },
       { id: 'new', label: 'Νέα Αίτηση' },
       { id: 'history', label: 'Ιστορικό Αιτήσεων' },
+      { id: 'approvedHistory', label: 'Ιστορικό Αδειών' },
     ] as const;
 
     return (
@@ -1446,50 +1569,54 @@ function App() {
               ) : (
                 myLeaveRequests
                   .filter((request) => {
-                    const normalizedSearch = driverHistorySearch
-                      .trim()
-                      .toLocaleLowerCase('el');
-                    const employeeName = (request.employee?.full_name || '')
-                      .toLocaleLowerCase('el');
-                    const employeeCode = (request.employee?.employee_code || '')
-                      .toLocaleLowerCase('el');
-
-                    return (
-                      employeeName.includes(normalizedSearch) ||
-                      employeeCode.includes(normalizedSearch)
-                    );
+                    const normalizedSearch = driverHistorySearch.trim().toLocaleLowerCase('el');
+                    const employeeName = (request.employee?.full_name || '').toLocaleLowerCase('el');
+                    const employeeCode = (request.employee?.employee_code || '').toLocaleLowerCase('el');
+                    return employeeName.includes(normalizedSearch) || employeeCode.includes(normalizedSearch);
                   })
+                  .sort((a, b) => b.created_at.localeCompare(a.created_at))
                   .map((request) => (
-                  <div key={request.id} style={requestCardStyle}>
-                    <strong>{request.employee?.full_name}</strong>
-
-                    <p>
-                      Κωδικός εργαζομένου:{' '}
-                      {request.employee?.employee_code || '—'}
-                    </p>
-
-                    <p>
-                      Τύπος άδειας:{' '}
-                      {leaveLabels[request.leave_type] || request.leave_type}
-                    </p>
-
-                    <p>
-                      Από: {formatDateGreek(request.start_date)} — Έως: {formatDateGreek(request.end_date)}
-                    </p>
-
-                    <p>Αιτιολογία: {request.reason || '—'}</p>
-
-                    <p>
-                      Κατάσταση:{' '}
-                      {request.status === 'pending'
-                        ? 'Εκκρεμεί'
-                        : request.status === 'approved'
-                        ? 'Εγκρίθηκε'
-                        : 'Απορρίφθηκε'}
-                    </p>
-                  </div>
-                ))
+                    <div key={request.id} style={{ ...requestCardStyle, padding: '11px 14px' }}>
+                      <strong>{request.employee?.full_name || 'Άγνωστος εργαζόμενος'}</strong>
+                      <p style={{ margin: '5px 0' }}>
+                        {request.employee?.employee_code || '—'} · {leaveLabels[request.leave_type] || request.leave_type}
+                      </p>
+                      <p style={{ margin: '5px 0' }}>
+                        {formatDateGreek(request.start_date)} — {formatDateGreek(request.end_date)}
+                      </p>
+                      {request.reason && <p style={{ margin: '5px 0' }}>Αιτιολογία: {request.reason}</p>}
+                      <p style={{
+                        margin: '7px 0 0',
+                        fontWeight: 'bold',
+                        color: request.status === 'approved' ? '#166534' : request.status === 'rejected' ? '#b91c1c' : '#92400e'
+                      }}>
+                        {request.status === 'pending' ? 'Εκκρεμεί' : request.status === 'approved' ? 'Εγκρίθηκε' : 'Απορρίφθηκε'}
+                      </p>
+                    </div>
+                  ))
               )}
+            </section>
+          )}
+
+          {driverTab === 'approvedHistory' && (
+            <section style={cardStyle}>
+              <h2>Ιστορικό Αδειών ανά Εργαζόμενο</h2>
+              <label>Αναζήτηση εργαζομένου</label>
+              <input
+                type="search"
+                value={approvedHistorySearch}
+                onChange={(e) => setApprovedHistorySearch(e.target.value)}
+                style={inputStyle}
+                placeholder="Γράψε όνομα ή κωδικό εργαζομένου..."
+              />
+              <button
+                type="button"
+                onClick={loadApprovedLeaveHistory}
+                style={{ ...buttonStyle, marginBottom: '15px' }}
+              >
+                Ανανέωση ιστορικού
+              </button>
+              {renderApprovedLeaveHistory(approvedLeaveHistory, approvedHistorySearch)}
             </section>
           )}
         </main>
@@ -2175,65 +2302,23 @@ function App() {
 
               {leaveSubTab === 'history' && (
                 <section style={cardStyle}>
-                  <h2>Ιστορικό Αδειών Εργαζομένου</h2>
-
-                  <label>Επιλογή εργαζομένου</label>
-                  <select
-                    value={historyEmployeeId}
-                    onChange={(e) => setHistoryEmployeeId(e.target.value)}
+                  <h2>Ιστορικό Αδειών ανά Εργαζόμενο</h2>
+                  <label>Αναζήτηση εργαζομένου</label>
+                  <input
+                    type="search"
+                    value={approvedHistorySearch}
+                    onChange={(e) => setApprovedHistorySearch(e.target.value)}
                     style={inputStyle}
+                    placeholder="Γράψε όνομα ή κωδικό εργαζομένου..."
+                  />
+                  <button
+                    type="button"
+                    onClick={loadAllLeaveRequests}
+                    style={{ ...buttonStyle, marginBottom: '15px' }}
                   >
-                    <option value="">Επιλέξτε εργαζόμενο</option>
-                    {employees.map((employee) => (
-                      <option key={employee.id} value={employee.id}>
-                        {employee.full_name} ({employee.employee_code})
-                      </option>
-                    ))}
-                  </select>
-
-                  {!historyEmployeeId ? (
-                    <p>
-                      Επιλέξτε εργαζόμενο για να δείτε το ιστορικό αδειών.
-                    </p>
-                  ) : allLeaveRequests.filter(
-                      (request) => request.employee_id === historyEmployeeId
-                    ).length === 0 ? (
-                    <p>Δεν υπάρχουν αιτήσεις για αυτόν τον εργαζόμενο.</p>
-                  ) : (
-                    allLeaveRequests
-                      .filter(
-                        (request) =>
-                          request.employee_id === historyEmployeeId
-                      )
-                      .map((request) => (
-                        <div key={request.id} style={historyRowStyle}>
-                          <strong>
-                            {leaveLabels[request.leave_type] ||
-                              request.leave_type}
-                          </strong>
-                          <p>
-                            Από: {formatDateGreek(request.start_date)} — Έως:{' '}
-                            {formatDateGreek(request.end_date)}
-                          </p>
-                          <p>
-                            Κατάσταση:{' '}
-                            {request.status === 'pending'
-                              ? 'Εκκρεμεί'
-                              : request.status === 'approved'
-                              ? 'Εγκρίθηκε'
-                              : 'Απορρίφθηκε'}
-                          </p>
-                          <p>Αιτιολογία: {request.reason || '—'}</p>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteLeaveRequest(request)}
-                            style={{ ...buttonStyle, background: '#b91c1c' }}
-                          >
-                            Διαγραφή αίτησης
-                          </button>
-                        </div>
-                      ))
-                  )}
+                    Ανανέωση ιστορικού
+                  </button>
+                  {renderApprovedLeaveHistory(allLeaveRequests, approvedHistorySearch)}
                 </section>
               )}
 
