@@ -60,6 +60,51 @@ function roundLeaveDays(days: number): number {
   return Math.floor(days + 0.5);
 }
 
+// Πανελλαδικές υποχρεωτικές αργίες για τον ιδιωτικό τομέα.
+// Η ημερομηνία της Δευτέρας του Πάσχα υπολογίζεται δυναμικά (Ορθόδοξο Πάσχα).
+function getOrthodoxEasterMonday(year: number): string {
+  const a = year % 4;
+  const b = year % 7;
+  const c = year % 19;
+  const d = (19 * c + 15) % 30;
+  const e = (2 * a + 4 * b - d + 34) % 7;
+  const month = Math.floor((d + e + 114) / 31);
+  const day = ((d + e + 114) % 31) + 1;
+
+  // Ο παραπάνω υπολογισμός δίνει το Ιουλιανό Πάσχα.
+  // Προσθήκη 13 ημερών για τη Γρηγοριανή ημερομηνία (έτη 1900–2099).
+  const easterSunday = new Date(year, month - 1, day + 13);
+  easterSunday.setDate(easterSunday.getDate() + 1);
+  return [
+    easterSunday.getFullYear(),
+    String(easterSunday.getMonth() + 1).padStart(2, '0'),
+    String(easterSunday.getDate()).padStart(2, '0'),
+  ].join('-');
+}
+
+function getGreekPublicHolidays(year: number): Set<string> {
+  const fixed = [
+    `${year}-01-01`,
+    `${year}-01-06`,
+    `${year}-03-25`,
+    `${year}-05-01`,
+    `${year}-08-15`,
+    `${year}-10-28`,
+    `${year}-12-25`,
+    `${year}-12-26`,
+  ];
+  return new Set([...fixed, getOrthodoxEasterMonday(year)]);
+}
+
+function isGreekPublicHoliday(date: Date): boolean {
+  const key = [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-');
+  return getGreekPublicHolidays(date.getFullYear()).has(key);
+}
+
 function countWorkingDays(startDate: string, endDate: string): number {
   if (!startDate || !endDate || endDate < startDate) return 0;
   const current = new Date(startDate + 'T00:00:00');
@@ -67,7 +112,7 @@ function countWorkingDays(startDate: string, endDate: string): number {
   let days = 0;
   while (current <= lastDay) {
     const weekday = current.getDay();
-    if (weekday !== 0 && weekday !== 6) days++;
+    if (weekday !== 0 && weekday !== 6 && !isGreekPublicHoliday(current)) days++;
     current.setDate(current.getDate() + 1);
   }
   return days;
@@ -199,7 +244,7 @@ function calculateUsedLeaveDays(
       while (current <= lastDay) {
         const day = current.getDay();
 
-        if (day !== 0 && day !== 6) {
+        if (day !== 0 && day !== 6 && !isGreekPublicHoliday(current)) {
           const dateString = [
             current.getFullYear(),
             String(current.getMonth() + 1).padStart(2, '0'),
