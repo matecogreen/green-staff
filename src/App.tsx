@@ -365,7 +365,7 @@ function App() {
   >('list');
 
   const [leaveSubTab, setLeaveSubTab] = useState<
-    'new' | 'requests' | 'history' | 'balances'
+    'new' | 'pending' | 'requests' | 'history' | 'balances'
   >('requests');
 
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -1113,6 +1113,9 @@ function App() {
 
   const activeCount = employees.filter((employee) => employee.active).length;
   const inactiveCount = employees.length - activeCount;
+  const pendingLeaveCount = allLeaveRequests.filter(
+    (request) => request.status === 'pending'
+  ).length;
 
   const balanceRequests =
     userRole === 'admin' ? allLeaveRequests : approvedAnnualLeaveRequests;
@@ -2092,6 +2095,31 @@ function App() {
 
                 <button
                   type="button"
+                  onClick={() => setLeaveSubTab('pending')}
+                  style={{
+                    ...subTabButtonStyle,
+                    ...(leaveSubTab === 'pending' ? selectedSubTabStyle : {}),
+                  }}
+                >
+                  Εκκρεμείς Αιτήσεις{' '}
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      minWidth: '22px',
+                      padding: '2px 7px',
+                      marginLeft: '5px',
+                      borderRadius: '12px',
+                      background: pendingLeaveCount > 0 ? '#dc2626' : '#64748b',
+                      color: '#ffffff',
+                      fontWeight: 'bold',
+                    }}
+                  >
+                    {pendingLeaveCount}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setLeaveSubTab('requests')}
                   style={{
                     ...subTabButtonStyle,
@@ -2209,6 +2237,101 @@ function App() {
                       ΔΗΜΙΟΥΡΓΙΑ ΑΙΤΗΣΗΣ
                     </button>
                   </form>
+                </section>
+              )}
+
+              {leaveSubTab === 'pending' && (
+                <section style={cardStyle}>
+                  <h2>Εκκρεμείς Αιτήσεις ({pendingLeaveCount})</h2>
+                  <p>Εμφανίζονται μόνο οι αιτήσεις που περιμένουν έγκριση ή απόρριψη.</p>
+
+                  <button
+                    type="button"
+                    onClick={loadAllLeaveRequests}
+                    style={{ ...buttonStyle, marginBottom: '15px' }}
+                  >
+                    Ανανέωση εκκρεμών αιτήσεων
+                  </button>
+
+                  {allLeaveRequests.filter(
+                    (request) => request.status === 'pending'
+                  ).length === 0 ? (
+                    <p>Δεν υπάρχουν εκκρεμείς αιτήσεις.</p>
+                  ) : (
+                    <div>
+                      {allLeaveRequests
+                        .filter((request) => request.status === 'pending')
+                        .map((request) => (
+                          <div key={request.id} style={requestCardStyle}>
+                            <strong>
+                              {request.employee?.full_name ||
+                                'Άγνωστος εργαζόμενος'}
+                            </strong>
+
+                            <p>
+                              Κωδικός:{' '}
+                              {request.employee?.employee_code || '—'}
+                            </p>
+                            <p>
+                              Υποβλήθηκε από:{' '}
+                              {request.submitter?.full_name || '—'}
+                            </p>
+                            <p>
+                              Τύπος άδειας:{' '}
+                              {leaveLabels[request.leave_type] ||
+                                request.leave_type}
+                            </p>
+                            <p>
+                              Από: {formatDateGreek(request.start_date)} — Έως:{' '}
+                              {formatDateGreek(request.end_date)}
+                            </p>
+                            <p>
+                              Εργάσιμες ημέρες:{' '}
+                              {countWorkingDays(request.start_date, request.end_date)}
+                            </p>
+                            {request.reason && (
+                              <p>Αιτιολογία: {request.reason}</p>
+                            )}
+
+                            <div style={actionsStyle}>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleReviewLeaveRequest(request.id, 'approved')
+                                }
+                                style={{
+                                  ...buttonStyle,
+                                  background: '#16a34a',
+                                }}
+                              >
+                                Έγκριση
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleReviewLeaveRequest(request.id, 'rejected')
+                                }
+                                style={{
+                                  ...buttonStyle,
+                                  background: '#dc2626',
+                                }}
+                              >
+                                Απόρριψη
+                              </button>
+                            </div>
+                            <div style={{ ...actionsStyle, marginTop: '10px' }}>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteLeaveRequest(request)}
+                                style={{ ...buttonStyle, background: '#b91c1c' }}
+                              >
+                                Διαγραφή αίτησης
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  )}
                 </section>
               )}
 
